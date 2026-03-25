@@ -120,24 +120,25 @@ export default function Home() {
       const iface = new ethers.Interface(ABI);
 
       for (let log of receipt.logs) {
-        try {
-          const parsed = iface.parseLog(log);
+  try {
+    const parsed = iface.parseLog(log);
 
-          if (parsed.name === "Bet") {
-            const win = parsed.args.win;
-            const payout = ethers.formatEther(parsed.args.payout);
-            const roll = Number(parsed.args.roll);
+    if (!parsed || parsed.name !== "Bet") continue;
 
-            stopRolling(roll);
+    const win = parsed.args.win;
+    const payout = ethers.formatEther(parsed.args.payout);
+    const roll = Number(parsed.args.roll);
 
-            if (win) {
-              setStatus(`🟢 WIN +${payout} PAX`);
-            } else {
-              setStatus(`🔴 LOSE -${amount} PAX`);
-            }
-          }
-        } catch {}
-      }
+    stopRolling(roll);
+
+    if (win) {
+      setStatus(`🟢 WIN +${payout} PAX`);
+    } else {
+      setStatus(`🔴 LOSE -${amount} PAX`);
+    }
+
+  } catch {}
+}
 
     } catch (err) {
       console.log(err);
