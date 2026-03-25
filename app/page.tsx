@@ -1,65 +1,231 @@
-import Image from "next/image";
+"use client";
+
+import { useState, useRef } from "react";
+import { ethers } from "ethers";
+
+const CONTRACT_ADDRESS = "0xCe692FA24bCd93c3ED8340c73d4660aFba62d3AB";
+const ABI = [
+  "function bet(uint chance) payable",
+  "event Bet(address player,uint amount,uint chance,uint roll,bool win,uint payout)"
+];
 
 export default function Home() {
+  const [amount, setAmount] = useState(1);
+  const [chance, setChance] = useState(50);
+  const [status, setStatus] = useState("");
+  const [account, setAccount] = useState("");
+  const [rollResult, setRollResult] = useState<number | null>(null);
+  const [rolling, setRolling] = useState(false);
+
+  const rollRef = useRef<any>(null);
+
+  const houseEdge = 2;
+  const payoutCalc = ((100 - houseEdge) / chance).toFixed(2);
+
+  const getChanceColor = () => {
+    if (chance > 70) return "text-blue-400";
+    if (chance < 30) return "text-red-400";
+    return "text-white";
+  };
+
+  // 🔊 SOUND LOKAL (AMAN)
+  const playTick = () => {
+    const audio = new Audio("/tick.mp3");
+    audio.volume = 0.2;
+    audio.play().catch(() => {});
+  };
+
+  // 🔥 SWITCH NETWORK
+  const switchToPaxeer = async () => {
+    try {
+      await window.ethereum.request({
+        method: "wallet_switchEthereumChain",
+        params: [{ chainId: "0x7D" }],
+      });
+    } catch (err: any) {
+      if (err.code === 4902) {
+        await window.ethereum.request({
+          method: "wallet_addEthereumChain",
+          params: [
+            {
+              chainId: "0x7D",
+              chainName: "Paxeer Network",
+              nativeCurrency: {
+                name: "PAX",
+                symbol: "PAX",
+                decimals: 18,
+              },
+              rpcUrls: ["https://public-rpc.paxeer.app/rpc"],
+              blockExplorerUrls: ["https://paxscan.io"],
+            },
+          ],
+        });
+      }
+    }
+  };
+
+  // 🔌 CONNECT
+  const connectWallet = async () => {
+    if (!window.ethereum) return alert("Install wallet dulu");
+
+    await switchToPaxeer();
+
+    const accounts = await window.ethereum.request({
+      method: "eth_requestAccounts",
+    });
+
+    setAccount(accounts[0]);
+  };
+
+  // 🎲 ANIMASI
+  const startRolling = () => {
+    setRolling(true);
+
+    rollRef.current = setInterval(() => {
+      const rand = Math.floor(Math.random() * 100);
+      setRollResult(rand);
+      playTick();
+    }, 60);
+  };
+
+  const stopRolling = (finalRoll: number) => {
+    clearInterval(rollRef.current);
+    setRollResult(finalRoll);
+    setRolling(false);
+  };
+
+  // 🎲 PLAY
+  const play = async () => {
+    try {
+      if (!window.ethereum) return alert("Install wallet dulu");
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      const contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+
+      setStatus("⏳ Rolling...");
+      startRolling();
+
+      const tx = await contract.bet(chance, {
+        value: ethers.parseEther(amount.toString()),
+      });
+
+      const receipt = await tx.wait();
+      const iface = new ethers.Interface(ABI);
+
+      for (let log of receipt.logs) {
+        try {
+          const parsed = iface.parseLog(log);
+
+          if (parsed.name === "Bet") {
+            const win = parsed.args.win;
+            const payout = ethers.formatEther(parsed.args.payout);
+            const roll = Number(parsed.args.roll);
+
+            stopRolling(roll);
+
+            if (win) {
+              setStatus(`🟢 WIN +${payout} PAX`);
+            } else {
+              setStatus(`🔴 LOSE -${amount} PAX`);
+            }
+          }
+        } catch {}
+      }
+
+    } catch (err) {
+      console.log(err);
+      setStatus("❌ Error");
+      setRolling(false);
+    }
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <main className="min-h-screen bg-black text-white flex flex-col items-center justify-center gap-6 px-4">
+
+      {/* CONNECT */}
+      <button
+        onClick={connectWallet}
+        className="absolute top-4 right-4 bg-white text-black px-4 py-2 rounded"
+      >
+        {account ? account.slice(0, 6) + "..." : "Connect"}
+      </button>
+
+      <h1 className="text-4xl font-bold">🎲 PaxPlay</h1>
+
+      {/* AMOUNT */}
+      <div className="w-full max-w-xs">
+        <p className="text-gray-400 text-center">Bet Amount (PAX)</p>
+        <input
+          type="number"
+          value={amount}
+          onChange={(e) => setAmount(Number(e.target.value))}
+          className="bg-gray-900 p-3 rounded w-full text-center"
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+      </div>
+
+      {/* CHANCE */}
+      <div className="w-full max-w-xs">
+        <p className={`text-center ${getChanceColor()}`}>
+          Chance: {chance}%
+        </p>
+
+        <input
+          type="range"
+          min="5"
+          max="95"
+          value={chance}
+          onChange={(e) => setChance(Number(e.target.value))}
+          className="w-full"
+        />
+      </div>
+
+      {/* BAR */}
+      <div className="w-full max-w-xs">
+        <div className="relative h-6 bg-gray-800 rounded">
+
+          <div
+            className="absolute h-6 bg-blue-500 rounded"
+            style={{ width: `${chance}%` }}
+          />
+
+          {rollResult !== null && (
+            <div
+              className="absolute flex flex-col items-center"
+              style={{ left: `${rollResult}%` }}
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+              <div className="text-xs">{rollResult}</div>
+              <div>▼</div>
+            </div>
+          )}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </div>
+
+      {/* PAYOUT */}
+      <div className="text-xl">Win x{payoutCalc}</div>
+
+      {/* BUTTON */}
+      <button
+        onClick={play}
+        disabled={rolling}
+        className="bg-white text-black px-8 py-3 rounded-xl font-bold"
+      >
+        {rolling ? "ROLLING..." : "ROLL 🎲"}
+      </button>
+
+      {/* STATUS */}
+      <p
+        className={`font-bold ${
+          status.includes("WIN")
+            ? "text-green-400"
+            : status.includes("LOSE")
+            ? "text-red-400"
+            : "text-gray-400"
+        }`}
+      >
+        {status}
+      </p>
+
+    </main>
   );
 }
